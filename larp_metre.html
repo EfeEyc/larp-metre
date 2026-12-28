@@ -328,6 +328,9 @@
           <img id="uploadedPhoto" alt="Konuşmacı fotoğrafı"
             class="hidden w-full h-full object-cover" />
 
+          <img id="scoreTierPhoto" alt="LARP seviye fotoğrafı"
+            class="hidden w-full h-full object-cover" />
+
           <div id="bulbDefaultContent" class="flex flex-col items-center justify-center text-white select-none">
             <span id="bulbEmoji" class="text-5xl drop-shadow-md transition-transform duration-200">😌</span>
           </div>
@@ -503,7 +506,18 @@
         history: [],
         decayInterval: null,
         holdUntil: 0,
-        apiKey: ''
+        apiKey: '',
+        hasUploadedPhoto: false,
+        whisperPipeline: null,
+        whisperLoading: false,
+        whisperAudioCtx: null,
+        whisperProcessor: null,
+        whisperSource: null,
+        whisperGain: null,
+        whisperSamples: [],
+        whisperLastSpeechAt: 0,
+        whisperHasSpeech: false,
+        whisperBusy: false
       };
 
       try {
@@ -546,6 +560,7 @@
         thermoLiquid: document.getElementById('thermoLiquid'),
         cameraVideo: document.getElementById('cameraVideo'),
         uploadedPhoto: document.getElementById('uploadedPhoto'),
+        scoreTierPhoto: document.getElementById('scoreTierPhoto'),
         bulbDefaultContent: document.getElementById('bulbDefaultContent'),
         bulbEmoji: document.getElementById('bulbEmoji'),
         liveTranscript: document.getElementById('liveTranscript'),
@@ -647,6 +662,47 @@
         return 'KRİTİK LARP ALARMI!';
       }
 
+      function updateBulbVisual(score) {
+        if (score >= 90) {
+          if (!el.scoreTierPhoto.dataset.tier || el.scoreTierPhoto.dataset.tier !== '90') {
+            el.scoreTierPhoto.src = 'assets/larp-90.jpg';
+            el.scoreTierPhoto.dataset.tier = '90';
+          }
+          el.scoreTierPhoto.classList.remove('hidden');
+          el.cameraVideo.classList.add('hidden');
+          el.uploadedPhoto.classList.add('hidden');
+          el.bulbDefaultContent.classList.add('hidden');
+          return;
+        }
+
+        if (score >= 80) {
+          if (!el.scoreTierPhoto.dataset.tier || el.scoreTierPhoto.dataset.tier !== '80') {
+            el.scoreTierPhoto.src = 'assets/larp-80.png';
+            el.scoreTierPhoto.dataset.tier = '80';
+          }
+          el.scoreTierPhoto.classList.remove('hidden');
+          el.cameraVideo.classList.add('hidden');
+          el.uploadedPhoto.classList.add('hidden');
+          el.bulbDefaultContent.classList.add('hidden');
+          return;
+        }
+
+        el.scoreTierPhoto.classList.add('hidden');
+        if (state.cameraStream) {
+          el.cameraVideo.classList.remove('hidden');
+          el.uploadedPhoto.classList.add('hidden');
+          el.bulbDefaultContent.classList.add('hidden');
+        } else if (state.hasUploadedPhoto) {
+          el.uploadedPhoto.classList.remove('hidden');
+          el.cameraVideo.classList.add('hidden');
+          el.bulbDefaultContent.classList.add('hidden');
+        } else {
+          el.bulbDefaultContent.classList.remove('hidden');
+          el.cameraVideo.classList.add('hidden');
+          el.uploadedPhoto.classList.add('hidden');
+        }
+      }
+
       function renderThermometer(score) {
         const clamped = Math.max(0, Math.min(100, Math.round(score)));
         state.currentScore = clamped;
@@ -655,6 +711,7 @@
         el.thermoLiquid.style.height = `${visualHeight}%`;
         el.scoreReadout.textContent = `%${clamped}`;
         el.bulbEmoji.textContent = getEmojiForScore(clamped);
+        updateBulbVisual(clamped);
 
         if (clamped >= 70) {
           el.thermometerContainer.classList.add('alarm-active');
@@ -1067,8 +1124,184 @@ Yalnızca şu JSON şemasıyla yanıt ver:
       }
 
       /* ============================================================
-         Mikrofon Dinleme Başlat / Durdur (Sağlamlaştırılmış)
+         Mikrofon Dinleme Başlat / Durdur (Sağlamlaştırılmış + Yerel Whisper)
       ============================================================ */
+      function stopWhisperFallback() {
+        if (state.whisperProcessor) {
+          try {
+            state.whisperProcessor.onaudioprocess = null;
+            state.whisperProcessor.disconnect();
+          } catch (e) {}
+          state.whisperProcessor = null;
+        }
+        if (state.whisperSource) {
+          try {
+            state.whisperSource.disconnect();
+          } catch (e) {}
+          state.whisperSource = null;
+        }
+        if (state.whisperGain) {
+          try {
+            state.whisperGain.disconnect();
+          } catch (e) {}
+          state.whisperGain = null;
+        }
+        if (state.whisperAudioCtx) {
+          try {
+            state.whisperAudioCtx.close();
+          } catch (e) {}
+          state.whisperAudioCtx = null;
+        }
+        state.whisperSamples = [];
+        state.whisperHasSpeech = false;
+        state.whisperBusy = false;
+      }
+
+      async function flushWhisperChunk(pcm) {
+        if (!state.whisperPipeline || !state.isListening || state.whisperBusy) return;
+        state.whisperBusy = true;
+        try {
+          const out = await state.whisperPipeline(pcm, {
+            language: 'turkish',
+            task: 'transcribe'
+          });
+          const text = (out?.text || '').trim();
+          const isArtifact = !text || /^(\[.*\]|\(.*\)|\.+|teşekkürler\.?|altyazı.*|müzik\.?)$/i.test(text);
+          if (!isArtifact && state.isListening) {
+            el.liveTranscript.textContent = text;
+            evaluateSentence(text);
+          }
+        } catch (err) {
+          // Tekil parça hatasında dinlemeyi kesme
+        } finally {
+          state.whisperBusy = false;
+        }
+      }
+
+      async function startWhisperFallback() {
+        if (!state.isListening) return;
+
+        try {
+          if (!state.whisperPipeline) {
+            state.whisperLoading = true;
+            setStatus('Yerel Whisper Yükleniyor…', 'bg-amber-500 animate-pulse');
+            el.liveTranscript.textContent = 'Tarayıcı içi ses tanıma modeli hazırlanıyor (tek seferlik)…';
+
+            const { pipeline, env } = await import('https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.4.0/dist/transformers.min.js');
+            env.allowLocalModels = false;
+
+            state.whisperPipeline = await pipeline(
+              'automatic-speech-recognition',
+              'onnx-community/whisper-tiny',
+              {
+                dtype: 'q8',
+                device: 'wasm',
+                progress_callback: (p) => {
+                  if (!state.isListening) return;
+                  if (p?.status === 'progress' && typeof p.progress === 'number') {
+                    el.liveTranscript.textContent = `Yerel ses modeli indiriliyor (%${Math.round(p.progress)})… (Tek seferlik)`;
+                  }
+                }
+              }
+            );
+            state.whisperLoading = false;
+          }
+
+          if (!state.isListening || !state.micStream) return;
+
+          stopWhisperFallback();
+          const AudioCtx = window.AudioContext || window.webkitAudioContext;
+          const ctx = new AudioCtx({ sampleRate: 16000 });
+          if (ctx.state === 'suspended') {
+            await ctx.resume().catch(() => {});
+          }
+
+          const source = ctx.createMediaStreamSource(state.micStream);
+          const processor = ctx.createScriptProcessor(4096, 1, 1);
+          const silentGain = ctx.createGain();
+          silentGain.gain.value = 0;
+
+          state.whisperAudioCtx = ctx;
+          state.whisperSource = source;
+          state.whisperProcessor = processor;
+          state.whisperGain = silentGain;
+          state.whisperSamples = [];
+          state.whisperHasSpeech = false;
+          state.whisperLastSpeechAt = Date.now();
+
+          const targetRate = 16000;
+          const actualRate = ctx.sampleRate || 16000;
+
+          processor.onaudioprocess = (e) => {
+            if (!state.isListening) return;
+            const raw = e.inputBuffer.getChannelData(0);
+
+            let input = raw;
+            if (actualRate !== targetRate) {
+              const ratio = actualRate / targetRate;
+              const newLen = Math.round(raw.length / ratio);
+              const resampled = new Float32Array(newLen);
+              for (let i = 0; i < newLen; i++) {
+                resampled[i] = raw[Math.min(raw.length - 1, Math.floor(i * ratio))];
+              }
+              input = resampled;
+            }
+
+            let sum = 0;
+            for (let i = 0; i < input.length; i++) {
+              sum += input[i] * input[i];
+            }
+            const rms = Math.sqrt(sum / input.length);
+            const now = Date.now();
+
+            if (rms > 0.012) {
+              state.whisperHasSpeech = true;
+              state.whisperLastSpeechAt = now;
+            }
+
+            state.whisperSamples.push(new Float32Array(input));
+
+            // Konuşma başlamadıysa son ~0.4sn ön-tamponu koru
+            if (!state.whisperHasSpeech) {
+              while (state.whisperSamples.length > 2) {
+                state.whisperSamples.shift();
+              }
+              return;
+            }
+
+            const totalLen = state.whisperSamples.reduce((acc, c) => acc + c.length, 0);
+            const silenceElapsed = now - state.whisperLastSpeechAt;
+
+            if ((silenceElapsed > 750 || totalLen >= targetRate * 5) && !state.whisperBusy) {
+              const merged = new Float32Array(totalLen);
+              let offset = 0;
+              for (const chunk of state.whisperSamples) {
+                merged.set(chunk, offset);
+                offset += chunk.length;
+              }
+              state.whisperSamples = [];
+              state.whisperHasSpeech = false;
+
+              if (merged.length >= 4000) {
+                flushWhisperChunk(merged);
+              }
+            }
+          };
+
+          source.connect(processor);
+          processor.connect(silentGain);
+          silentGain.connect(ctx.destination);
+
+          setStatus('Dinleniyor (Yerel Whisper)…', 'bg-emerald-500 animate-pulse');
+          el.liveTranscript.textContent = 'Yerel Whisper aktif — konuşabilirsin…';
+        } catch (err) {
+          state.whisperLoading = false;
+          stopListening();
+          setStatus('Ses Tanıma Hatası', 'bg-red-500');
+          showMessage('Yerel ses tanıma başlatılamadı. Aşağıdaki test butonlarını kullanabilir veya sayfayı yenileyebilirsin.', true);
+        }
+      }
+
       async function startListening() {
         // 1) Kullanıcıya anında görsel geri bildirim ver
         state.isListening = true;
@@ -1076,18 +1309,7 @@ Yalnızca şu JSON şemasıyla yanıt ver:
         setStatus('Dinleniyor…', 'bg-emerald-500 animate-pulse');
         ensureAudioContext();
 
-        const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-
-        // 2) Tarayıcı konuşma tanıma desteği kontrolü
-        if (!SpeechRecognition) {
-          state.isListening = false;
-          updateListenButtonUI(false);
-          setStatus('Desteklenmiyor', 'bg-red-500');
-          showMessage('Tarayıcın canlı ses tanımayı desteklemiyor. Chrome veya Safari kullanabilir ya da aşağıdaki test butonlarıyla hemen deneyebilirsin.', true);
-          return;
-        }
-
-        // 3) Mikrofon iznini açıkça iste
+        // 2) Mikrofon iznini açıkça iste
         if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
           try {
             state.micStream = await navigator.mediaDevices.getUserMedia({ audio: true });
@@ -1101,7 +1323,15 @@ Yalnızca şu JSON şemasıyla yanıt ver:
           }
         }
 
-        // 4) Konuşma tanımayı başlat
+        const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+
+        // 3) Tarayıcı yerleşik konuşma tanımayı desteklemiyorsa yerel Whisper'a geç
+        if (!SpeechRecognition) {
+          await startWhisperFallback();
+          return;
+        }
+
+        // 4) Yerleşik konuşma tanımayı başlat
         try {
           const recognition = new SpeechRecognition();
           recognition.lang = 'tr-TR';
@@ -1148,7 +1378,15 @@ Yalnızca şu JSON şemasıyla yanıt ver:
           };
 
           recognition.onerror = (event) => {
-            if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
+            if (event.error === 'network' || event.error === 'service-not-allowed') {
+              // Brave / gizlilik tarayıcıları Google Speech servisini engellediğinde yerel Whisper'a geç
+              try {
+                recognition.onend = null;
+                recognition.stop();
+              } catch (e) {}
+              state.recognition = null;
+              startWhisperFallback();
+            } else if (event.error === 'not-allowed') {
               stopListening();
               setStatus('Mikrofon Engellendi', 'bg-red-500');
               showMessage('Mikrofon erişimi tarayıcı veya çerçeve tarafından engellendi. İzin verip tekrar dene.', true);
@@ -1169,8 +1407,7 @@ Yalnızca şu JSON şemasıyla yanıt ver:
 
           recognition.start();
         } catch (err) {
-          stopListening();
-          showMessage('Dinleme başlatılırken bir sorun oluştu. Sayfayı yenileyip tekrar dene.', true);
+          await startWhisperFallback();
         }
       }
 
@@ -1178,6 +1415,7 @@ Yalnızca şu JSON şemasıyla yanıt ver:
         state.isListening = false;
         clearTimeout(state.silenceTimer);
         stopMicVisualizer();
+        stopWhisperFallback();
 
         if (state.recognition) {
           try {
@@ -1210,9 +1448,7 @@ Yalnızca şu JSON şemasıyla yanıt ver:
           el.cameraVideo.srcObject = null;
           el.cameraVideo.classList.add('hidden');
           el.cameraBtnLabel.textContent = 'Kamera';
-          if (el.uploadedPhoto.classList.contains('hidden')) {
-            el.bulbDefaultContent.classList.remove('hidden');
-          }
+          updateBulbVisual(state.currentScore);
           return;
         }
 
@@ -1228,10 +1464,8 @@ Yalnızca şu JSON şemasıyla yanıt ver:
           });
           state.cameraStream = stream;
           el.cameraVideo.srcObject = stream;
-          el.cameraVideo.classList.remove('hidden');
-          el.uploadedPhoto.classList.add('hidden');
-          el.bulbDefaultContent.classList.add('hidden');
           el.cameraBtnLabel.textContent = 'Kapat';
+          updateBulbVisual(state.currentScore);
         } catch (err) {
           showMessage('Kamera izni alınamadı. Tarayıcı ayarlarından kameraya izin verip tekrar dene.', true);
         }
@@ -1264,10 +1498,9 @@ Yalnızca şu JSON şemasıyla yanıt ver:
           if (state.cameraStream) {
             toggleCamera();
           }
+          state.hasUploadedPhoto = true;
           el.uploadedPhoto.src = ev.target.result;
-          el.uploadedPhoto.classList.remove('hidden');
-          el.cameraVideo.classList.add('hidden');
-          el.bulbDefaultContent.classList.add('hidden');
+          updateBulbVisual(state.currentScore);
         };
         reader.readAsDataURL(file);
       });
