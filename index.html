@@ -466,22 +466,37 @@
           </div>
         </div>
 
-        <!-- İsteğe Bağlı API Anahtarı -->
+        <!-- İsteğe Bağlı API Anahtarları -->
         <details class="pt-2 border-t border-gray-200 dark:border-zinc-800">
           <summary class="text-xs font-bold muted-text cursor-pointer select-none">
-            🔑 İsteğe Bağlı Gemini API Anahtarı (Bağımsız kullanım için)
+            🔑 İsteğe Bağlı API Anahtarları (Gemini &amp; Groq Cloud STT)
           </summary>
-          <div class="mt-2.5 flex flex-col gap-2">
-            <p class="text-[11px] muted-text leading-relaxed">
-              Canvas içinde kullanırken boş bırakabilirsin. Dosyayı indirip telefonda bağımsız açarsan Google AI Studio'dan aldığın anahtarı buraya yapıştırabilirsin (yalnızca tarayıcında saklanır).
-            </p>
-            <div class="flex gap-2">
-              <input id="apiKeyInput" type="password" placeholder="AIza..."
-                class="flex-1 min-w-0 px-3 py-2 rounded-xl text-xs bg-transparent border border-gray-300 dark:border-zinc-700 focus:outline-none focus:border-red-600" />
-              <button id="saveApiKeyBtn" type="button"
-                class="px-3.5 py-2 rounded-xl bg-gray-900 dark:bg-zinc-100 text-white dark:text-black text-xs font-extrabold active:scale-95 transition cursor-pointer">
-                Kaydet
-              </button>
+          <div class="mt-2.5 flex flex-col gap-3">
+            <div class="flex flex-col gap-1.5">
+              <p class="text-[11px] muted-text leading-relaxed">
+                <strong>Gemini API (Analiz):</strong> Google AI Studio anahtarın varsa yapıştırabilirsin (yalnızca tarayıcında saklanır).
+              </p>
+              <div class="flex gap-2">
+                <input id="apiKeyInput" type="password" placeholder="AIza..."
+                  class="flex-1 min-w-0 px-3 py-2 rounded-xl text-xs bg-transparent border border-gray-300 dark:border-zinc-700 focus:outline-none focus:border-red-600" />
+                <button id="saveApiKeyBtn" type="button"
+                  class="px-3.5 py-2 rounded-xl bg-gray-900 dark:bg-zinc-100 text-white dark:text-black text-xs font-extrabold active:scale-95 transition cursor-pointer">
+                  Kaydet
+                </button>
+              </div>
+            </div>
+            <div class="flex flex-col gap-1.5">
+              <p class="text-[11px] muted-text leading-relaxed">
+                <strong>Groq Cloud STT (Brave / Helium yedeği):</strong> Tarayıcında Chrome ses tanıma yoksa <code class="font-mono">whisper-large-v3-turbo</code> için Groq anahtarı (<code class="font-mono">gsk_...</code>) girebilirsin.
+              </p>
+              <div class="flex gap-2">
+                <input id="groqKeyInput" type="password" placeholder="gsk_..."
+                  class="flex-1 min-w-0 px-3 py-2 rounded-xl text-xs bg-transparent border border-gray-300 dark:border-zinc-700 focus:outline-none focus:border-red-600" />
+                <button id="saveGroqKeyBtn" type="button"
+                  class="px-3.5 py-2 rounded-xl bg-gray-900 dark:bg-zinc-100 text-white dark:text-black text-xs font-extrabold active:scale-95 transition cursor-pointer">
+                  Kaydet
+                </button>
+              </div>
             </div>
           </div>
         </details>
@@ -514,24 +529,28 @@
         decayInterval: null,
         holdUntil: 0,
         apiKey: '',
+        groqApiKey: '',
         hasUploadedPhoto: false,
-        whisperPipeline: null,
-        whisperLoading: false,
-        whisperAudioCtx: null,
-        whisperProcessor: null,
-        whisperSource: null,
-        whisperGain: null,
-        whisperSamples: [],
-        whisperLastSpeechAt: 0,
-        whisperHasSpeech: false,
-        whisperBusy: false,
+        cloudSttAudioCtx: null,
+        cloudSttProcessor: null,
+        cloudSttSource: null,
+        cloudSttGain: null,
+        cloudSttSamples: [],
+        cloudSttLastSpeechAt: 0,
+        cloudSttHasSpeech: false,
+        cloudSttBusy: false,
         speechLangMode: 'tr'
       };
 
+      // Cloudflare Worker / Cloud STT Proxy URL (boşsa tarayıcıdaki Groq API anahtarı kullanılır)
+      const CLOUD_STT_PROXY_URL = '';
+
       try {
         state.apiKey = localStorage.getItem('larp_metre_api_key') || '';
+        state.groqApiKey = localStorage.getItem('larp_metre_groq_key') || '';
       } catch (e) {
         state.apiKey = '';
+        state.groqApiKey = '';
       }
 
       const SENSITIVITY_CONFIG = {
@@ -593,11 +612,16 @@
         emptyHistoryText: document.getElementById('emptyHistoryText'),
         clearHistoryBtn: document.getElementById('clearHistoryBtn'),
         apiKeyInput: document.getElementById('apiKeyInput'),
-        saveApiKeyBtn: document.getElementById('saveApiKeyBtn')
+        saveApiKeyBtn: document.getElementById('saveApiKeyBtn'),
+        groqKeyInput: document.getElementById('groqKeyInput'),
+        saveGroqKeyBtn: document.getElementById('saveGroqKeyBtn')
       };
 
       if (el.apiKeyInput && state.apiKey) {
         el.apiKeyInput.value = state.apiKey;
+      }
+      if (el.groqKeyInput && state.groqApiKey) {
+        el.groqKeyInput.value = state.groqApiKey;
       }
 
       /* ============================================================
@@ -1134,49 +1158,103 @@ Yalnızca şu JSON şemasıyla yanıt ver:
       }
 
       /* ============================================================
-         Mikrofon Dinleme Başlat / Durdur (Sağlamlaştırılmış + Yerel Whisper)
+         Mikrofon Dinleme Başlat / Durdur (Chrome STT + Groq Cloud STT Yedeği)
       ============================================================ */
-      function stopWhisperFallback() {
-        if (state.whisperProcessor) {
+      function stopCloudSttFallback() {
+        if (state.cloudSttProcessor) {
           try {
-            state.whisperProcessor.onaudioprocess = null;
-            state.whisperProcessor.disconnect();
+            state.cloudSttProcessor.onaudioprocess = null;
+            state.cloudSttProcessor.disconnect();
           } catch (e) {}
-          state.whisperProcessor = null;
+          state.cloudSttProcessor = null;
         }
-        if (state.whisperSource) {
+        if (state.cloudSttSource) {
           try {
-            state.whisperSource.disconnect();
+            state.cloudSttSource.disconnect();
           } catch (e) {}
-          state.whisperSource = null;
+          state.cloudSttSource = null;
         }
-        if (state.whisperGain) {
+        if (state.cloudSttGain) {
           try {
-            state.whisperGain.disconnect();
+            state.cloudSttGain.disconnect();
           } catch (e) {}
-          state.whisperGain = null;
+          state.cloudSttGain = null;
         }
-        if (state.whisperAudioCtx) {
+        if (state.cloudSttAudioCtx) {
           try {
-            state.whisperAudioCtx.close();
+            state.cloudSttAudioCtx.close();
           } catch (e) {}
-          state.whisperAudioCtx = null;
+          state.cloudSttAudioCtx = null;
         }
-        state.whisperSamples = [];
-        state.whisperHasSpeech = false;
-        state.whisperBusy = false;
+        state.cloudSttSamples = [];
+        state.cloudSttHasSpeech = false;
+        state.cloudSttBusy = false;
       }
 
-      async function flushWhisperChunk(pcm) {
-        if (!state.whisperPipeline || !state.isListening || state.whisperBusy) return;
-        state.whisperBusy = true;
-        try {
-          const opts = { task: 'transcribe' };
-          if (state.speechLangMode === 'tr') opts.language = 'turkish';
-          else if (state.speechLangMode === 'en') opts.language = 'english';
+      function encodeWav16k(samples, sampleRate = 16000) {
+        const buffer = new ArrayBuffer(44 + samples.length * 2);
+        const view = new DataView(buffer);
+        const writeStr = (offset, str) => {
+          for (let i = 0; i < str.length; i++) view.setUint8(offset + i, str.charCodeAt(i));
+        };
 
-          const out = await state.whisperPipeline(pcm, opts);
-          const text = (out?.text || '').trim();
+        writeStr(0, 'RIFF');
+        view.setUint32(4, 36 + samples.length * 2, true);
+        writeStr(8, 'WAVE');
+        writeStr(12, 'fmt ');
+        view.setUint32(16, 16, true);
+        view.setUint16(20, 1, true);
+        view.setUint16(22, 1, true);
+        view.setUint32(24, sampleRate, true);
+        view.setUint32(28, sampleRate * 2, true);
+        view.setUint16(32, 2, true);
+        view.setUint16(34, 16, true);
+        writeStr(36, 'data');
+        view.setUint32(40, samples.length * 2, true);
+
+        let offset = 44;
+        for (let i = 0; i < samples.length; i++, offset += 2) {
+          const s = Math.max(-1, Math.min(1, samples[i]));
+          view.setInt16(offset, s < 0 ? s * 0x8000 : s * 0x7fff, true);
+        }
+        return new Blob([buffer], { type: 'audio/wav' });
+      }
+
+      async function flushCloudSttChunk(pcm) {
+        if (!state.isListening || state.cloudSttBusy) return;
+        const groqKey = state.groqApiKey.trim();
+        const endpoint = groqKey
+          ? 'https://api.groq.com/openai/v1/audio/transcriptions'
+          : CLOUD_STT_PROXY_URL;
+        if (!endpoint) return;
+
+        state.cloudSttBusy = true;
+        try {
+          const wavBlob = encodeWav16k(pcm, 16000);
+          const form = new FormData();
+          form.append('file', wavBlob, 'speech.wav');
+          form.append('model', 'whisper-large-v3-turbo');
+          form.append('response_format', 'json');
+
+          if (state.speechLangMode === 'tr') {
+            form.append('language', 'tr');
+            form.append('prompt', 'Türkçe ve İngilizce karışık günlük sohbet: startup, pitch deck, exit, vibe, cringe, larp.');
+          } else if (state.speechLangMode === 'en') {
+            form.append('language', 'en');
+          }
+
+          const headers = groqKey ? { Authorization: `Bearer ${groqKey}` } : {};
+          const res = await fetch(endpoint, { method: 'POST', headers, body: form });
+          if (!res.ok) {
+            if (res.status === 401) {
+              stopListening();
+              showMessage('Groq API anahtarı geçersiz. Ayarlardan kontrol et.', true);
+            }
+            return;
+          }
+
+          const data = await res.json();
+          const text = (data?.text || '').trim();
           const isArtifact = !text || /^(\[.*\]|\(.*\)|\.+|teşekkürler\.?|thank you\.?|thanks for watching\.?|altyazı.*|müzik\.?)$/i.test(text);
           if (!isArtifact && state.isListening) {
             el.liveTranscript.textContent = text;
@@ -1185,42 +1263,23 @@ Yalnızca şu JSON şemasıyla yanıt ver:
         } catch (err) {
           // Tekil parça hatasında dinlemeyi kesme
         } finally {
-          state.whisperBusy = false;
+          state.cloudSttBusy = false;
         }
       }
 
-      async function startWhisperFallback() {
-        if (!state.isListening) return;
+      async function startCloudSttFallback() {
+        if (!state.isListening || !state.micStream) return;
+
+        const hasBackend = Boolean(state.groqApiKey.trim() || CLOUD_STT_PROXY_URL);
+        if (!hasBackend) {
+          stopListening();
+          setStatus('Cloud STT Gerekli', 'bg-amber-500');
+          showMessage('Bu tarayıcıda Chrome ses tanıma yok. Cloud STT için Ayarlar (🔑) bölümünden ücretsiz bir Groq API anahtarı (gsk_...) gir veya Chrome/Safari kullan.', true);
+          return;
+        }
 
         try {
-          if (!state.whisperPipeline) {
-            state.whisperLoading = true;
-            setStatus('Yerel Whisper Yükleniyor…', 'bg-amber-500 animate-pulse');
-            el.liveTranscript.textContent = 'Tarayıcı içi ses tanıma modeli hazırlanıyor (tek seferlik)…';
-
-            const { pipeline, env } = await import('https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.4.0/dist/transformers.min.js');
-            env.allowLocalModels = false;
-
-            state.whisperPipeline = await pipeline(
-              'automatic-speech-recognition',
-              'onnx-community/whisper-base',
-              {
-                dtype: 'q8',
-                device: 'wasm',
-                progress_callback: (p) => {
-                  if (!state.isListening) return;
-                  if (p?.status === 'progress' && typeof p.progress === 'number') {
-                    el.liveTranscript.textContent = `Çift dilli (TR/EN) ses modeli indiriliyor (%${Math.round(p.progress)})… (Tek seferlik)`;
-                  }
-                }
-              }
-            );
-            state.whisperLoading = false;
-          }
-
-          if (!state.isListening || !state.micStream) return;
-
-          stopWhisperFallback();
+          stopCloudSttFallback();
           const AudioCtx = window.AudioContext || window.webkitAudioContext;
           const ctx = new AudioCtx({ sampleRate: 16000 });
           if (ctx.state === 'suspended') {
@@ -1232,13 +1291,13 @@ Yalnızca şu JSON şemasıyla yanıt ver:
           const silentGain = ctx.createGain();
           silentGain.gain.value = 0;
 
-          state.whisperAudioCtx = ctx;
-          state.whisperSource = source;
-          state.whisperProcessor = processor;
-          state.whisperGain = silentGain;
-          state.whisperSamples = [];
-          state.whisperHasSpeech = false;
-          state.whisperLastSpeechAt = Date.now();
+          state.cloudSttAudioCtx = ctx;
+          state.cloudSttSource = source;
+          state.cloudSttProcessor = processor;
+          state.cloudSttGain = silentGain;
+          state.cloudSttSamples = [];
+          state.cloudSttHasSpeech = false;
+          state.cloudSttLastSpeechAt = Date.now();
 
           const targetRate = 16000;
           const actualRate = ctx.sampleRate || 16000;
@@ -1266,35 +1325,34 @@ Yalnızca şu JSON şemasıyla yanıt ver:
             const now = Date.now();
 
             if (rms > 0.012) {
-              state.whisperHasSpeech = true;
-              state.whisperLastSpeechAt = now;
+              state.cloudSttHasSpeech = true;
+              state.cloudSttLastSpeechAt = now;
             }
 
-            state.whisperSamples.push(new Float32Array(input));
+            state.cloudSttSamples.push(new Float32Array(input));
 
-            // Konuşma başlamadıysa son ~0.4sn ön-tamponu koru
-            if (!state.whisperHasSpeech) {
-              while (state.whisperSamples.length > 2) {
-                state.whisperSamples.shift();
+            if (!state.cloudSttHasSpeech) {
+              while (state.cloudSttSamples.length > 2) {
+                state.cloudSttSamples.shift();
               }
               return;
             }
 
-            const totalLen = state.whisperSamples.reduce((acc, c) => acc + c.length, 0);
-            const silenceElapsed = now - state.whisperLastSpeechAt;
+            const totalLen = state.cloudSttSamples.reduce((acc, c) => acc + c.length, 0);
+            const silenceElapsed = now - state.cloudSttLastSpeechAt;
 
-            if ((silenceElapsed > 750 || totalLen >= targetRate * 5) && !state.whisperBusy) {
+            if ((silenceElapsed > 700 || totalLen >= targetRate * 5) && !state.cloudSttBusy) {
               const merged = new Float32Array(totalLen);
               let offset = 0;
-              for (const chunk of state.whisperSamples) {
+              for (const chunk of state.cloudSttSamples) {
                 merged.set(chunk, offset);
                 offset += chunk.length;
               }
-              state.whisperSamples = [];
-              state.whisperHasSpeech = false;
+              state.cloudSttSamples = [];
+              state.cloudSttHasSpeech = false;
 
               if (merged.length >= 4000) {
-                flushWhisperChunk(merged);
+                flushCloudSttChunk(merged);
               }
             }
           };
@@ -1303,13 +1361,12 @@ Yalnızca şu JSON şemasıyla yanıt ver:
           processor.connect(silentGain);
           silentGain.connect(ctx.destination);
 
-          setStatus('Dinleniyor (Whisper TR/EN)…', 'bg-emerald-500 animate-pulse');
-          el.liveTranscript.textContent = 'Yerel Whisper (TR + EN) aktif — konuşabilirsin…';
+          setStatus('Dinleniyor (Groq Cloud STT)…', 'bg-emerald-500 animate-pulse');
+          el.liveTranscript.textContent = 'Groq Cloud STT aktif — konuşabilirsin…';
         } catch (err) {
-          state.whisperLoading = false;
           stopListening();
           setStatus('Ses Tanıma Hatası', 'bg-red-500');
-          showMessage('Yerel ses tanıma başlatılamadı. Aşağıdaki test butonlarını kullanabilir veya sayfayı yenileyebilirsin.', true);
+          showMessage('Cloud STT başlatılamadı. Aşağıdaki test butonlarını kullanabilir veya sayfayı yenileyebilirsin.', true);
         }
       }
 
@@ -1336,9 +1393,9 @@ Yalnızca şu JSON şemasıyla yanıt ver:
 
         const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
 
-        // 3) Tarayıcı yerleşik konuşma tanımayı desteklemiyorsa yerel Whisper'a geç
+        // 3) Chrome/yerleşik STT yoksa Groq Cloud STT'ye geç
         if (!SpeechRecognition) {
-          await startWhisperFallback();
+          await startCloudSttFallback();
           return;
         }
 
@@ -1390,13 +1447,13 @@ Yalnızca şu JSON şemasıyla yanıt ver:
 
           recognition.onerror = (event) => {
             if (event.error === 'network' || event.error === 'service-not-allowed') {
-              // Brave / gizlilik tarayıcıları Google Speech servisini engellediğinde yerel Whisper'a geç
+              // Brave / gizlilik tarayıcıları Google Speech servisini engellediğinde Cloud STT'ye geç
               try {
                 recognition.onend = null;
                 recognition.stop();
               } catch (e) {}
               state.recognition = null;
-              startWhisperFallback();
+              startCloudSttFallback();
             } else if (event.error === 'not-allowed') {
               stopListening();
               setStatus('Mikrofon Engellendi', 'bg-red-500');
@@ -1418,7 +1475,7 @@ Yalnızca şu JSON şemasıyla yanıt ver:
 
           recognition.start();
         } catch (err) {
-          await startWhisperFallback();
+          await startCloudSttFallback();
         }
       }
 
@@ -1426,7 +1483,7 @@ Yalnızca şu JSON şemasıyla yanıt ver:
         state.isListening = false;
         clearTimeout(state.silenceTimer);
         stopMicVisualizer();
-        stopWhisperFallback();
+        stopCloudSttFallback();
 
         if (state.recognition) {
           try {
@@ -1596,7 +1653,20 @@ Yalnızca şu JSON şemasıyla yanıt ver:
             localStorage.removeItem('larp_metre_api_key');
           }
         } catch (e) {}
-        showMessage(val ? 'API anahtarı tarayıcıya kaydedildi.' : 'API anahtarı temizlendi.', false);
+        showMessage(val ? 'Gemini API anahtarı tarayıcıya kaydedildi.' : 'Gemini API anahtarı temizlendi.', false);
+      });
+
+      el.saveGroqKeyBtn.addEventListener('click', () => {
+        const val = el.groqKeyInput.value.trim();
+        state.groqApiKey = val;
+        try {
+          if (val) {
+            localStorage.setItem('larp_metre_groq_key', val);
+          } else {
+            localStorage.removeItem('larp_metre_groq_key');
+          }
+        } catch (e) {}
+        showMessage(val ? 'Groq API anahtarı tarayıcıya kaydedildi.' : 'Groq API anahtarı temizlendi.', false);
       });
 
       // Başlangıç kurulumu
