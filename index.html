@@ -1,0 +1,1350 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>LARP Metre — Canlı Termometre</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Google Fonts: Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@500;600;700;800;900&display=swap" rel="stylesheet" />
+
+  <style>
+    :root {
+      --bg-page: #ffffff;
+      --bg-card: #f8f9fa;
+      --border-card: #e5e7eb;
+      --text-main: #111827;
+      --text-muted: #6b7280;
+      --thermo-inner: #ffffff;
+      --thermo-liquid-glow: rgba(255, 0, 0, 0.35);
+      --bulb-pulse: 0;
+    }
+
+    body.dark-mode {
+      --bg-page: #0a0a0c;
+      --bg-card: #15151a;
+      --border-card: #272730;
+      --text-main: #f9fafb;
+      --text-muted: #9ca3af;
+      --thermo-inner: #f4f4f5;
+      --thermo-liquid-glow: rgba(255, 20, 20, 0.55);
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    body {
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      background-color: var(--bg-page);
+      color: var(--text-main);
+      margin: 0;
+      min-height: 100dvh;
+      overflow-x: hidden;
+      transition: background-color 0.3s ease, color 0.3s ease;
+    }
+
+    /* Klasik Kırmızı Termometre Yapısı */
+    .thermometer-wrap {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      user-select: none;
+    }
+
+    .thermo-tube-outer {
+      position: relative;
+      width: 112px;
+      height: 290px;
+      background: linear-gradient(90deg, #8b0000 0%, #c00000 35%, #9b0000 70%, #6e0000 100%);
+      border-radius: 56px 56px 0 0;
+      padding: 15px 15px 0 15px;
+      box-shadow:
+        0 14px 32px rgba(0, 0, 0, 0.22),
+        inset 0 4px 10px rgba(255, 160, 160, 0.35),
+        inset 0 -4px 8px rgba(0, 0, 0, 0.35);
+      z-index: 2;
+      transition: box-shadow 0.25s ease, transform 0.15s ease;
+    }
+
+    @media (min-width: 640px) {
+      .thermo-tube-outer {
+        width: 128px;
+        height: 330px;
+        border-radius: 64px 64px 0 0;
+        padding: 17px 17px 0 17px;
+      }
+    }
+
+    .thermo-tube-inner {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      background-color: var(--thermo-inner);
+      border-radius: 44px 44px 0 0;
+      overflow: hidden;
+      box-shadow: inset 6px 0 14px rgba(0, 0, 0, 0.12), inset -4px 0 10px rgba(0, 0, 0, 0.06);
+    }
+
+    /* Parlak Kırmızı Sıvı */
+    .thermo-liquid {
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      height: 4%;
+      background: linear-gradient(90deg, #d60000 0%, #ff1a1a 38%, #ff0000 68%, #b80000 100%);
+      border-top: 3px solid rgba(255, 140, 140, 0.75);
+      transition: height 0.65s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.3s ease;
+      z-index: 1;
+    }
+
+    /* 4 Adet Kalın Yatay Çizgi (Soldan sağa doğru) */
+    .thermo-ticks {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      z-index: 3;
+    }
+
+    .thermo-tick {
+      position: absolute;
+      left: 0;
+      width: 38%;
+      height: 9px;
+      background: linear-gradient(180deg, #b30000 0%, #8e0000 100%);
+      border-radius: 0 5px 5px 0;
+      box-shadow: 1px 2px 3px rgba(0, 0, 0, 0.25);
+    }
+
+    .thermo-tick.t-80 { bottom: 76%; }
+    .thermo-tick.t-60 { bottom: 56%; }
+    .thermo-tick.t-40 { bottom: 36%; }
+    .thermo-tick.t-20 { bottom: 16%; }
+
+    /* Cam Yansıma */
+    .thermo-glass-shine {
+      position: absolute;
+      top: 18px;
+      right: 12px;
+      width: 10px;
+      bottom: 10px;
+      background: linear-gradient(180deg, rgba(255,255,255,0.65) 0%, rgba(255,255,255,0.18) 100%);
+      border-radius: 999px;
+      pointer-events: none;
+      z-index: 4;
+    }
+
+    /* Alt Yuvarlak Kırmızı Hazne (Kamera / Fotoğraf / Emoji yuvası) */
+    .thermo-bulb {
+      position: relative;
+      width: 176px;
+      height: 176px;
+      margin-top: -26px;
+      border-radius: 50%;
+      background: radial-gradient(circle at 35% 30%, #ff2a2a 0%, #b30000 45%, #6e0000 100%);
+      padding: 15px;
+      box-shadow:
+        0 18px 36px rgba(155, 0, 0, 0.35),
+        0 0 calc(20px + var(--bulb-pulse) * 32px) var(--thermo-liquid-glow),
+        inset 0 6px 14px rgba(255, 160, 160, 0.45);
+      z-index: 5;
+      transform: scale(calc(1 + var(--bulb-pulse) * 0.045));
+      transition: transform 0.1s ease-out, box-shadow 0.2s ease;
+    }
+
+    @media (min-width: 640px) {
+      .thermo-bulb {
+        width: 196px;
+        height: 196px;
+        margin-top: -30px;
+        padding: 17px;
+      }
+    }
+
+    .thermo-bulb-inner {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      border-radius: 50%;
+      overflow: hidden;
+      background: radial-gradient(circle at 38% 32%, #ff3b3b 0%, #cc0000 58%, #8a0000 100%);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: inset 0 6px 18px rgba(0, 0, 0, 0.38);
+    }
+
+    .thermo-neck-blend {
+      position: absolute;
+      top: -8px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 84px;
+      height: 20px;
+      background: #ff0000;
+      z-index: 4;
+      border-radius: 0 0 12px 12px;
+      pointer-events: none;
+    }
+
+    /* Yüksek LARP Alarm Titremesi */
+    @keyframes larpShake {
+      0%, 100% { transform: translateX(0) rotate(0deg); }
+      20% { transform: translateX(-5px) rotate(-1.5deg); }
+      40% { transform: translateX(5px) rotate(1.5deg); }
+      60% { transform: translateX(-4px) rotate(-1deg); }
+      80% { transform: translateX(4px) rotate(1deg); }
+    }
+
+    .alarm-active .thermo-tube-outer,
+    .alarm-active .thermo-bulb {
+      box-shadow: 0 0 42px rgba(255, 0, 0, 0.85), 0 0 80px rgba(255, 0, 0, 0.45);
+    }
+
+    .alarm-active {
+      animation: larpShake 0.45s ease-in-out infinite;
+    }
+
+    .card-surface {
+      background-color: var(--bg-card);
+      border: 1px solid var(--border-card);
+      transition: background-color 0.3s ease, border-color 0.3s ease;
+    }
+
+    .muted-text {
+      color: var(--text-muted);
+    }
+
+    /* Alt Çekmece */
+    .drawer-content {
+      transition: max-height 0.35s ease, opacity 0.25s ease;
+      overflow: hidden;
+    }
+
+    .drawer-closed .drawer-content {
+      max-height: 0;
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    .drawer-open .drawer-content {
+      max-height: 900px;
+      opacity: 1;
+    }
+
+    ::-webkit-scrollbar {
+      width: 6px;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: rgba(163, 0, 0, 0.35);
+      border-radius: 999px;
+    }
+  </style>
+</head>
+<body class="flex flex-col items-center justify-between pb-8">
+  <!-- Üst Başlık & Hızlı Kontroller -->
+  <header class="w-full max-w-lg px-4 pt-4 pb-2 flex items-center justify-between gap-2">
+    <div class="flex items-center gap-2.5">
+      <span class="w-3.5 h-3.5 rounded-full bg-red-600 shadow-[0_0_12px_rgba(255,0,0,0.6)]"></span>
+      <h1 class="text-xl sm:text-2xl font-black tracking-tight">
+        LARP <span class="text-red-600">METRE</span>
+      </h1>
+    </div>
+
+    <div class="flex items-center gap-2">
+      <button id="themeToggleBtn" type="button"
+        class="px-3 py-2 rounded-xl text-xs font-bold card-surface hover:opacity-80 active:scale-95 transition flex items-center gap-1.5"
+        aria-label="Temayı değiştir">
+        <span id="themeIcon">🌙</span>
+        <span id="themeLabel" class="hidden sm:inline">Koyu Mod</span>
+      </button>
+
+      <button id="soundToggleBtn" type="button"
+        class="px-3 py-2 rounded-xl text-xs font-bold card-surface hover:opacity-80 active:scale-95 transition flex items-center gap-1.5"
+        aria-label="Alarm sesini aç veya kapat">
+        <span id="soundIcon">🔊</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- Ana İçerik: Skor + Klasik Kırmızı Termometre -->
+  <main class="w-full max-w-lg px-4 flex flex-col items-center flex-1 justify-center gap-3">
+    <!-- Durum Rozeti & Zirve Skor -->
+    <div class="w-full flex items-center justify-between gap-2">
+      <div id="statusBadge"
+        class="inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-bold card-surface shadow-sm">
+        <span id="statusDot" class="w-2.5 h-2.5 rounded-full bg-gray-400"></span>
+        <span id="statusText">Hazır • Dinleme Kapalı</span>
+      </div>
+
+      <div class="px-3 py-1.5 rounded-full text-xs font-extrabold card-surface shadow-sm flex items-center gap-1.5">
+        <span class="muted-text">ZİRVE:</span>
+        <span id="peakScoreText" class="text-red-600">%0</span>
+      </div>
+    </div>
+
+    <!-- Büyük Skor Göstergesi -->
+    <div class="text-center leading-none mt-1">
+      <div id="scoreReadout" class="text-6xl sm:text-7xl font-black tracking-tighter text-red-600 tabular-nums transition-transform duration-200">
+        %0
+      </div>
+      <p id="verdictText" class="mt-1 text-sm sm:text-base font-bold muted-text min-h-[1.5rem]">
+        Ortama bakılıyor… normal muhabbette düşük kalır.
+      </p>
+    </div>
+
+    <!-- Klasik Kırmızı Termometre -->
+    <div id="thermometerContainer" class="thermometer-wrap my-1">
+      <div class="thermo-tube-outer">
+        <div class="thermo-tube-inner">
+          <!-- Parlak Kırmızı Sıvı -->
+          <div id="thermoLiquid" class="thermo-liquid" style="height: 4%;"></div>
+
+          <!-- Soldan sağa 4 kalın çizgi -->
+          <div class="thermo-ticks" aria-hidden="true">
+            <div class="thermo-tick t-80"></div>
+            <div class="thermo-tick t-60"></div>
+            <div class="thermo-tick t-40"></div>
+            <div class="thermo-tick t-20"></div>
+          </div>
+
+          <div class="thermo-glass-shine" aria-hidden="true"></div>
+        </div>
+      </div>
+
+      <!-- Alt Yuvarlak Hazne (Kamera / Fotoğraf / Emoji) -->
+      <div id="thermoBulb" class="thermo-bulb">
+        <div class="thermo-neck-blend" aria-hidden="true"></div>
+        <div class="thermo-bulb-inner">
+          <video id="cameraVideo" autoplay playsinline muted
+            class="hidden w-full h-full object-cover scale-x-[-1]"></video>
+
+          <img id="uploadedPhoto" alt="Konuşmacı fotoğrafı"
+            class="hidden w-full h-full object-cover" />
+
+          <div id="bulbDefaultContent" class="flex flex-col items-center justify-center text-white select-none">
+            <span id="bulbEmoji" class="text-5xl drop-shadow-md transition-transform duration-200">😌</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Canlı Altyazı & Yorum -->
+    <div class="w-full card-surface rounded-2xl px-4 py-2.5 text-center shadow-sm min-h-[52px] flex flex-col justify-center">
+      <p id="liveTranscript" class="text-xs sm:text-sm font-semibold muted-text italic truncate">
+        Konuşulanlar burada anlık görünecek…
+      </p>
+      <p id="aiReasonText" class="text-xs font-bold text-red-600 mt-1 hidden"></p>
+    </div>
+
+    <!-- Ana Başlat / Durdur & Kamera Kontrolleri -->
+    <div class="w-full grid grid-cols-12 gap-2.5 mt-1">
+      <button id="toggleListenBtn" type="button"
+        class="col-span-7 py-4 px-5 rounded-2xl font-black text-base sm:text-lg text-white bg-red-600 hover:bg-red-700 active:scale-[0.98] shadow-lg shadow-red-600/30 transition flex items-center justify-center gap-2 cursor-pointer">
+        <span id="listenBtnIcon">🎙️</span>
+        <span id="listenBtnText">BAŞLAT</span>
+      </button>
+
+      <button id="cameraToggleBtn" type="button"
+        class="col-span-3 py-4 px-2 rounded-2xl font-bold text-xs sm:text-sm card-surface hover:opacity-90 active:scale-[0.98] transition flex flex-col items-center justify-center leading-tight gap-0.5 cursor-pointer"
+        title="Haznede canlı kamera aç/kapat">
+        <span class="text-base">📸</span>
+        <span id="cameraBtnLabel">Kamera</span>
+      </button>
+
+      <button id="photoBtn" type="button"
+        class="col-span-2 py-4 px-2 rounded-2xl font-bold text-xs card-surface hover:opacity-90 active:scale-[0.98] transition flex flex-col items-center justify-center leading-tight gap-0.5 cursor-pointer"
+        title="Hazneye fotoğraf yükle">
+        <span class="text-base">🖼️</span>
+        <span>Foto</span>
+      </button>
+      <input id="photoUploadInput" type="file" accept="image/*" class="hidden" />
+    </div>
+
+    <!-- Bildirim Kutusu -->
+    <div id="messageBox" class="hidden w-full rounded-2xl px-4 py-3 text-xs sm:text-sm font-semibold"></div>
+
+    <!-- Açılır / Kapanır Kontrol Çekmecesi -->
+    <section id="controlDrawer" class="w-full card-surface rounded-3xl shadow-sm drawer-open overflow-hidden mt-1">
+      <button id="drawerToggleBtn" type="button"
+        class="w-full px-5 py-3.5 flex items-center justify-between font-extrabold text-sm tracking-wide hover:opacity-80 transition cursor-pointer">
+        <span>⚙️ Kontroller, Test & Geçmiş</span>
+        <span id="drawerArrow" class="transition-transform duration-200 rotate-180">▼</span>
+      </button>
+
+      <div class="drawer-content px-5 pb-5 flex flex-col gap-4">
+        <!-- Hassasiyet Modu -->
+        <div>
+          <div class="flex items-center justify-between mb-2">
+            <span class="text-xs font-extrabold uppercase tracking-wider muted-text">Hassasiyet Modu</span>
+            <span id="sensitivityDesc" class="text-[11px] font-bold text-red-600">Dengeli (Önerilen)</span>
+          </div>
+          <div class="grid grid-cols-3 gap-2">
+            <button type="button" data-sens="rahat"
+              class="sens-btn py-2.5 px-2 rounded-xl text-xs font-extrabold border transition active:scale-95 cursor-pointer">
+              😎 Rahat
+            </button>
+            <button type="button" data-sens="dengeli"
+              class="sens-btn py-2.5 px-2 rounded-xl text-xs font-extrabold border transition active:scale-95 cursor-pointer">
+              ⚖️ Dengeli
+            </button>
+            <button type="button" data-sens="acimasiz"
+              class="sens-btn py-2.5 px-2 rounded-xl text-xs font-extrabold border transition active:scale-95 cursor-pointer">
+              🔥 Acımasız
+            </button>
+          </div>
+        </div>
+
+        <!-- Hızlı Test Paneli -->
+        <div>
+          <span class="block text-xs font-extrabold uppercase tracking-wider muted-text mb-2">Cümleyle Test Et</span>
+          <div class="grid grid-cols-2 gap-2">
+            <button type="button" data-test="Bro akşam halısaha var mı, çayları kim söylüyor?"
+              class="test-btn p-2.5 rounded-xl text-left text-xs font-bold card-surface hover:border-red-500/60 active:scale-95 transition cursor-pointer">
+              <span class="block text-emerald-600 font-black">Normal Sohbet</span>
+              <span class="muted-text text-[11px] font-medium line-clamp-1">Halısaha ve çay muhabbeti</span>
+            </button>
+
+            <button type="button" data-test="Bro startup'a seed yatırım aldık, VC'lerle meeting'deyiz."
+              class="test-btn p-2.5 rounded-xl text-left text-xs font-bold card-surface hover:border-red-500/60 active:scale-95 transition cursor-pointer">
+              <span class="block text-orange-600 font-black">Startup & Flex</span>
+              <span class="muted-text text-[11px] font-medium line-clamp-1">Yatırım ve meeting…</span>
+            </button>
+
+            <button type="button" data-test="Dün gece özel jetle Dubai'ye geçtik, şeyhle deal kapattık bro."
+              class="test-btn p-2.5 rounded-xl text-left text-xs font-bold card-surface hover:border-red-500/60 active:scale-95 transition cursor-pointer">
+              <span class="block text-red-600 font-black">Ağır Abartı</span>
+              <span class="muted-text text-[11px] font-medium line-clamp-1">Özel jet ve Dubai…</span>
+            </button>
+
+            <button type="button" data-test="Faruk ve Canan'la dün içmeye çıktık, sonra Adeks'e geçip Gemini'den taktik aldık."
+              class="test-btn p-2.5 rounded-xl text-left text-xs font-bold card-surface hover:border-red-500/60 active:scale-95 transition cursor-pointer">
+              <span class="block text-red-700 font-black">Ortam Efsanesi</span>
+              <span class="muted-text text-[11px] font-medium line-clamp-1">Geceden bir kesit…</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Manuel Cümle Girişi -->
+        <form id="manualForm" class="flex gap-2">
+          <input id="manualInput" type="text" placeholder="Kendi cümleni yazıp ölç…"
+            class="flex-1 min-w-0 px-3.5 py-2.5 rounded-xl text-xs sm:text-sm font-medium bg-transparent border border-gray-300 dark:border-zinc-700 focus:outline-none focus:border-red-600" />
+          <button type="submit"
+            class="px-4 py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs sm:text-sm font-extrabold active:scale-95 transition shrink-0 cursor-pointer">
+            Ölç
+          </button>
+        </form>
+
+        <!-- Geçmiş -->
+        <div>
+          <div class="flex items-center justify-between mb-2">
+            <span class="text-xs font-extrabold uppercase tracking-wider muted-text">Son Yakalananlar</span>
+            <button id="clearHistoryBtn" type="button" class="text-[11px] font-bold text-red-600 hover:underline cursor-pointer">
+              Sıfırla
+            </button>
+          </div>
+          <div id="historyList" class="flex flex-col gap-2 max-h-48 overflow-y-auto pr-1">
+            <p id="emptyHistoryText" class="text-xs muted-text italic py-2 text-center">
+              Henüz kayıt yok. Konuşma başladığında veya test ettiğinde burada birikecek.
+            </p>
+          </div>
+        </div>
+
+        <!-- İsteğe Bağlı API Anahtarı -->
+        <details class="pt-2 border-t border-gray-200 dark:border-zinc-800">
+          <summary class="text-xs font-bold muted-text cursor-pointer select-none">
+            🔑 İsteğe Bağlı Gemini API Anahtarı (Bağımsız kullanım için)
+          </summary>
+          <div class="mt-2.5 flex flex-col gap-2">
+            <p class="text-[11px] muted-text leading-relaxed">
+              Canvas içinde kullanırken boş bırakabilirsin. Dosyayı indirip telefonda bağımsız açarsan Google AI Studio'dan aldığın anahtarı buraya yapıştırabilirsin (yalnızca tarayıcında saklanır).
+            </p>
+            <div class="flex gap-2">
+              <input id="apiKeyInput" type="password" placeholder="AIza..."
+                class="flex-1 min-w-0 px-3 py-2 rounded-xl text-xs bg-transparent border border-gray-300 dark:border-zinc-700 focus:outline-none focus:border-red-600" />
+              <button id="saveApiKeyBtn" type="button"
+                class="px-3.5 py-2 rounded-xl bg-gray-900 dark:bg-zinc-100 text-white dark:text-black text-xs font-extrabold active:scale-95 transition cursor-pointer">
+                Kaydet
+              </button>
+            </div>
+          </div>
+        </details>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    document.addEventListener('DOMContentLoaded', () => {
+      /* ============================================================
+         LARP METRE — Uygulama Durumu
+      ============================================================ */
+      const state = {
+        isListening: false,
+        isAnalyzing: false,
+        currentScore: 0,
+        peakScore: 0,
+        sensitivity: 'dengeli',
+        soundEnabled: true,
+        darkMode: false,
+        cameraStream: null,
+        micStream: null,
+        audioContext: null,
+        analyser: null,
+        volumeRafId: null,
+        recognition: null,
+        silenceTimer: null,
+        transcriptBuffer: '',
+        history: [],
+        decayInterval: null,
+        holdUntil: 0,
+        apiKey: ''
+      };
+
+      try {
+        state.apiKey = localStorage.getItem('larp_metre_api_key') || '';
+      } catch (e) {
+        state.apiKey = '';
+      }
+
+      const SENSITIVITY_CONFIG = {
+        rahat: {
+          label: 'Rahat (Sadece büyük abartılar)',
+          promptNote: 'Çok hoşgörülü ol; küçük abartıları ve normal övünmeleri düşük (0-20) tut, yalnızca gerçekten bariz, aşırı ve saçma kolpa/abartılarda yüksek puan ver.',
+          alarmThreshold: 75
+        },
+        dengeli: {
+          label: 'Dengeli (Önerilen)',
+          promptNote: 'Normal günlük sohbeti kesinlikle 0-5 arası tut. Gerçekçi olmayan övünme, flex, abartılı hikaye veya rol kesmede 35-100 arası orantılı puan ver.',
+          alarmThreshold: 65
+        },
+        acimasiz: {
+          label: 'Acımasız (İnce flex bile yakalanır)',
+          promptNote: 'Çok dikkatli ol; normal sıradan sohbeti yine 0-8 arası tut ama en ufak ego kasma, gizli övünme (humblebrag), iş/para/statü abartısı veya "ben zaten..." tonunu yakalayıp yüksekçe puanla.',
+          alarmThreshold: 55
+        }
+      };
+
+      // DOM Referansları
+      const el = {
+        themeToggleBtn: document.getElementById('themeToggleBtn'),
+        themeIcon: document.getElementById('themeIcon'),
+        themeLabel: document.getElementById('themeLabel'),
+        soundToggleBtn: document.getElementById('soundToggleBtn'),
+        soundIcon: document.getElementById('soundIcon'),
+        statusDot: document.getElementById('statusDot'),
+        statusText: document.getElementById('statusText'),
+        peakScoreText: document.getElementById('peakScoreText'),
+        scoreReadout: document.getElementById('scoreReadout'),
+        verdictText: document.getElementById('verdictText'),
+        thermometerContainer: document.getElementById('thermometerContainer'),
+        thermoLiquid: document.getElementById('thermoLiquid'),
+        cameraVideo: document.getElementById('cameraVideo'),
+        uploadedPhoto: document.getElementById('uploadedPhoto'),
+        bulbDefaultContent: document.getElementById('bulbDefaultContent'),
+        bulbEmoji: document.getElementById('bulbEmoji'),
+        liveTranscript: document.getElementById('liveTranscript'),
+        aiReasonText: document.getElementById('aiReasonText'),
+        toggleListenBtn: document.getElementById('toggleListenBtn'),
+        listenBtnIcon: document.getElementById('listenBtnIcon'),
+        listenBtnText: document.getElementById('listenBtnText'),
+        cameraToggleBtn: document.getElementById('cameraToggleBtn'),
+        cameraBtnLabel: document.getElementById('cameraBtnLabel'),
+        photoBtn: document.getElementById('photoBtn'),
+        photoUploadInput: document.getElementById('photoUploadInput'),
+        messageBox: document.getElementById('messageBox'),
+        controlDrawer: document.getElementById('controlDrawer'),
+        drawerToggleBtn: document.getElementById('drawerToggleBtn'),
+        drawerArrow: document.getElementById('drawerArrow'),
+        sensitivityDesc: document.getElementById('sensitivityDesc'),
+        manualForm: document.getElementById('manualForm'),
+        manualInput: document.getElementById('manualInput'),
+        historyList: document.getElementById('historyList'),
+        emptyHistoryText: document.getElementById('emptyHistoryText'),
+        clearHistoryBtn: document.getElementById('clearHistoryBtn'),
+        apiKeyInput: document.getElementById('apiKeyInput'),
+        saveApiKeyBtn: document.getElementById('saveApiKeyBtn')
+      };
+
+      if (el.apiKeyInput && state.apiKey) {
+        el.apiKeyInput.value = state.apiKey;
+      }
+
+      /* ============================================================
+         Yardımcı Fonksiyonlar
+      ============================================================ */
+      function escapeHtml(str) {
+        return String(str)
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#39;');
+      }
+
+      let msgTimer = null;
+      function showMessage(msg, isError = true) {
+        el.messageBox.textContent = msg;
+        el.messageBox.classList.remove('hidden');
+        if (isError) {
+          el.messageBox.className = 'w-full rounded-2xl px-4 py-3 text-xs sm:text-sm font-semibold bg-red-500/15 border border-red-500/40 text-red-700 dark:text-red-300';
+        } else {
+          el.messageBox.className = 'w-full rounded-2xl px-4 py-3 text-xs sm:text-sm font-semibold bg-emerald-500/15 border border-emerald-500/40 text-emerald-700 dark:text-emerald-300';
+        }
+        clearTimeout(msgTimer);
+        msgTimer = setTimeout(() => {
+          el.messageBox.classList.add('hidden');
+        }, 5500);
+      }
+
+      function setStatus(text, colorClass) {
+        el.statusText.textContent = text;
+        el.statusDot.className = `w-2.5 h-2.5 rounded-full ${colorClass}`;
+      }
+
+      function updateListenButtonUI(listening) {
+        if (listening) {
+          el.listenBtnIcon.textContent = '⏹️';
+          el.listenBtnText.textContent = 'DURDUR';
+          el.toggleListenBtn.className = 'col-span-7 py-4 px-5 rounded-2xl font-black text-base sm:text-lg text-white bg-zinc-900 dark:bg-zinc-100 dark:text-black hover:opacity-90 active:scale-[0.98] shadow-lg transition flex items-center justify-center gap-2 cursor-pointer';
+        } else {
+          el.listenBtnIcon.textContent = '🎙️';
+          el.listenBtnText.textContent = 'BAŞLAT';
+          el.toggleListenBtn.className = 'col-span-7 py-4 px-5 rounded-2xl font-black text-base sm:text-lg text-white bg-red-600 hover:bg-red-700 active:scale-[0.98] shadow-lg shadow-red-600/30 transition flex items-center justify-center gap-2 cursor-pointer';
+        }
+      }
+
+      function updateSensitivityUI() {
+        document.querySelectorAll('.sens-btn').forEach(btn => {
+          const active = btn.dataset.sens === state.sensitivity;
+          if (active) {
+            btn.className = 'sens-btn py-2.5 px-2 rounded-xl text-xs font-extrabold border-2 border-red-600 bg-red-600 text-white shadow-sm transition active:scale-95 cursor-pointer';
+          } else {
+            btn.className = 'sens-btn py-2.5 px-2 rounded-xl text-xs font-extrabold border border-gray-300 dark:border-zinc-700 card-surface hover:border-red-500/50 transition active:scale-95 cursor-pointer';
+          }
+        });
+        el.sensitivityDesc.textContent = SENSITIVITY_CONFIG[state.sensitivity].label;
+      }
+
+      function getEmojiForScore(score) {
+        if (score < 15) return '😌';
+        if (score < 35) return '🤨';
+        if (score < 60) return '😏';
+        if (score < 80) return '🥵';
+        return '🚨';
+      }
+
+      function getVerdictForScore(score) {
+        if (score < 15) return 'Temiz muhabbet, sıkıntı yok.';
+        if (score < 35) return 'Hafif ego esintisi hissedildi.';
+        if (score < 60) return 'Orta seviye abartı sinyali!';
+        if (score < 80) return 'Bayağı yükseldik, kanıt lazım!';
+        return 'KRİTİK LARP ALARMI!';
+      }
+
+      function renderThermometer(score) {
+        const clamped = Math.max(0, Math.min(100, Math.round(score)));
+        state.currentScore = clamped;
+
+        const visualHeight = Math.max(4, clamped);
+        el.thermoLiquid.style.height = `${visualHeight}%`;
+        el.scoreReadout.textContent = `%${clamped}`;
+        el.bulbEmoji.textContent = getEmojiForScore(clamped);
+
+        if (clamped >= 70) {
+          el.thermometerContainer.classList.add('alarm-active');
+          el.scoreReadout.style.transform = 'scale(1.06)';
+        } else {
+          el.thermometerContainer.classList.remove('alarm-active');
+          el.scoreReadout.style.transform = 'scale(1)';
+        }
+      }
+
+      function startDecayLoop() {
+        if (state.decayInterval) clearInterval(state.decayInterval);
+        state.decayInterval = setInterval(() => {
+          if (Date.now() < state.holdUntil) return;
+          if (state.currentScore > 0) {
+            const step = state.currentScore > 60 ? 2 : 1;
+            const next = Math.max(0, state.currentScore - step);
+            renderThermometer(next);
+            if (next === 0 && !state.isAnalyzing) {
+              el.verdictText.textContent = state.isListening
+                ? 'Ortam sakinleşti • Dinlemede.'
+                : 'Ortama bakılıyor… normal muhabbette düşük kalır.';
+            }
+          }
+        }, 240);
+      }
+
+      /* ============================================================
+         Web Audio API (Güvenli Başlatma & Alarm)
+      ============================================================ */
+      function ensureAudioContext() {
+        try {
+          if (!state.audioContext) {
+            const AudioCtx = window.AudioContext || window.webkitAudioContext;
+            if (AudioCtx) {
+              state.audioContext = new AudioCtx();
+            }
+          }
+          if (state.audioContext && state.audioContext.state === 'suspended') {
+            state.audioContext.resume().catch(() => {});
+          }
+        } catch (err) {
+          // Ses bağlamı engellenirse sessizce devam et
+        }
+      }
+
+      function playAlarmSound(score) {
+        if (!state.soundEnabled) return;
+        ensureAudioContext();
+        if (!state.audioContext) return;
+
+        try {
+          const ctx = state.audioContext;
+          const now = ctx.currentTime;
+          const isHigh = score >= 75;
+
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+
+          osc.type = isHigh ? 'sawtooth' : 'triangle';
+          osc.frequency.setValueAtTime(isHigh ? 520 : 380, now);
+          osc.frequency.exponentialRampToValueAtTime(isHigh ? 920 : 540, now + 0.14);
+          osc.frequency.exponentialRampToValueAtTime(isHigh ? 600 : 420, now + 0.32);
+
+          gain.gain.setValueAtTime(0.001, now);
+          gain.gain.linearRampToValueAtTime(isHigh ? 0.16 : 0.09, now + 0.03);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + (isHigh ? 0.52 : 0.34));
+
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          osc.start(now);
+          osc.stop(now + (isHigh ? 0.55 : 0.36));
+        } catch (e) {
+          // Hata olursa uygulamayı durdurma
+        }
+      }
+
+      function startMicVisualizer(stream) {
+        try {
+          ensureAudioContext();
+          if (!state.audioContext || !stream) return;
+          const source = state.audioContext.createMediaStreamSource(stream);
+          state.analyser = state.audioContext.createAnalyser();
+          state.analyser.fftSize = 64;
+          source.connect(state.analyser);
+          const dataArray = new Uint8Array(state.analyser.frequencyBinCount);
+
+          const loop = () => {
+            if (!state.isListening || !state.analyser) {
+              document.documentElement.style.setProperty('--bulb-pulse', '0');
+              return;
+            }
+            state.analyser.getByteFrequencyData(dataArray);
+            let sum = 0;
+            for (let i = 0; i < dataArray.length; i++) sum += dataArray[i];
+            const avg = sum / dataArray.length;
+            const pulse = Math.min(1, avg / 95);
+            document.documentElement.style.setProperty('--bulb-pulse', pulse.toFixed(2));
+            state.volumeRafId = requestAnimationFrame(loop);
+          };
+          state.volumeRafId = requestAnimationFrame(loop);
+        } catch (e) {
+          // Visualizer desteklenmezse devam et
+        }
+      }
+
+      function stopMicVisualizer() {
+        if (state.volumeRafId) {
+          cancelAnimationFrame(state.volumeRafId);
+          state.volumeRafId = null;
+        }
+        state.analyser = null;
+        document.documentElement.style.setProperty('--bulb-pulse', '0');
+      }
+
+      /* ============================================================
+         Doğal Analiz Yorumlayıcı
+      ============================================================ */
+      function checkInstantVibe(text) {
+        const lower = text.toLocaleLowerCase('tr-TR');
+        const rand = (min, max) => Math.floor(Math.random() * (max - min + 1)) + min;
+        const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
+        const hasWord = (w) => {
+          const escaped = w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+          const regex = new RegExp(`(^|[^a-zçğıöşü0-9])${escaped}([^a-zçğıöşü0-9]|$)`, 'i');
+          return regex.test(lower);
+        };
+        const hasAny = (list) => list.some(item => item.includes(' ') ? lower.includes(item) : hasWord(item));
+
+        if (lower.includes('cenkland')) {
+          return {
+            score: rand(88, 100),
+            isLarp: true,
+            reason: pick([
+              'Cenkland efsanesi açıldı, ibre camı kırmak üzere!',
+              'Ortam bir anda alternatif evrene geçti, sıcaklık zirvede!',
+              'Cenkland muhabbeti başladı mı bu termometre durmaz!'
+            ])
+          };
+        }
+
+        if (hasWord('canan')) {
+          return {
+            score: rand(82, 98),
+            isLarp: true,
+            reason: pick([
+              'Canan adı geçti, ortamın tansiyonu anında fırladı!',
+              'Biri Canan dedi, masadaki enerji kritik seviyede!',
+              'Canan hikayesi geliyorsa kemerleri bağlayalım.'
+            ])
+          };
+        }
+
+        if (hasAny(['faruk', 'mert kepekçi', 'mert kepekci', 'cenker', 'burak duman', 'kaan karabulut'])) {
+          return {
+            score: rand(80, 96),
+            isLarp: true,
+            reason: pick([
+              'Kritik bir isim masaya düştü, hikaye potansiyeli tavan!',
+              'Bu isim geçtiğine göre sağlam bir abartı yolda!',
+              'Adı bile yeter, termometre kırmızı alarm verdi!'
+            ])
+          };
+        }
+
+        if (hasAny(['startup', 'yatırım', 'yatirim', 'fund', 'vc', 'exit', 'değerleme'])) {
+          return {
+            score: rand(78, 96),
+            isLarp: true,
+            reason: pick([
+              'Milyon dolarlık vizyon kokusu geldi, slaytları hazırlayın!',
+              'Birazdan "abi biz aslında global oynuyoruz" cümlesi geliyor.',
+              'Masa bir anda yatırım turuna döndü, sıcaklık yükseldi!'
+            ])
+          };
+        }
+
+        if (hasAny(['adeks', 'internet kafe', 'internet cafe'])) {
+          return {
+            score: rand(78, 92),
+            isLarp: true,
+            reason: pick([
+              'İnternet kafe efsaneleri açıldı, eski klan lideri konuştu!',
+              'O gecenin skoru kesin yine biraz abartılı anlatılacak.',
+              'Adeks havası sezildi, nostalji ve abartı aynı anda arttı!'
+            ])
+          };
+        }
+
+        if (hasAny(['fincan cafe', 'fincan kafe', 'fincancafe', 'fincan'])) {
+          return {
+            score: rand(85, 98),
+            isLarp: true,
+            reason: pick([
+              'Fincan Cafe muhabbeti açıldı, masadaki hava atma seviyesi zirvede!',
+              'O kahve eşliğinde kesin yine çok büyük planlar dönmüştür.',
+              'Fincan Cafe adı geçti, termometre anında kırmızıya yapıştı!'
+            ])
+          };
+        }
+
+        if (hasAny(['kız', 'kiz', 'manita', 'flört', 'flort', 'tinder', 'date', 'karı', 'kari'])) {
+          return {
+            score: rand(78, 94),
+            isLarp: true,
+            reason: pick([
+              'Gönül işleri açıldı, kesin yine karşı taraf çok ilgiliydi!',
+              'Bu hikayedeki "bana bakıyordu" kısmına şüpheyle yaklaşıyoruz.',
+              'Flört muhabbeti başladı, termometre alev aldı!'
+            ])
+          };
+        }
+
+        if (hasAny(['chatgpt', 'gemini', 'claude', 'gpt', 'openai', 'llm', 'yapay zeka', 'ai', 'midjourney', 'copilot', 'llama', 'cursor', 'perplexity'])) {
+          return {
+            score: rand(78, 92),
+            isLarp: true,
+            reason: pick([
+              'Yapay zeka adı geçti, ortamın fütüristik hava atma seviyesi arttı!',
+              'Biri yine tüm hayatını bir yapay zeka promptuna bağladı.',
+              'Teknoloji şovu başladı, termometre hızlıca yükseliyor!'
+            ])
+          };
+        }
+
+        if (hasAny(['içki', 'icki', 'alkol', 'bira', 'rakı', 'raki', 'votka', 'viski', 'sarhoş', 'sarhos'])) {
+          return {
+            score: rand(78, 90),
+            isLarp: true,
+            reason: pick([
+              'Gece hikayesi açıldı, "bana hiç dokunmadı" iddiası yaklaşıyor.',
+              'Efsanevi masa anısı tespit edildi, ibre yukarı fırladı!',
+              'O gece kesin herkesin anlattığından çok daha sakin geçmiştir.'
+            ])
+          };
+        }
+
+        return null;
+      }
+
+      /* ============================================================
+         Gemini API Analiz Motoru (TR + EN Karışık)
+      ============================================================ */
+      async function analyzeTextWithGemini(text) {
+        const instant = checkInstantVibe(text);
+        if (instant) return instant;
+
+        const sensCfg = SENSITIVITY_CONFIG[state.sensitivity];
+        const apiKey = state.apiKey.trim();
+        const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent?key=${apiKey}`;
+
+        const systemPrompt = `Sen eğlenceli, zeki ve dobra bir "LARP Metre" jürisisin.
+Görevin: Türkçe, İngilizce veya Türkçe-İngilizce karışık konuşma cümlelerini (ör: "bro", "exit", "meeting", "deal", "startup", "grind", "crypto", "million", "networking", "VC", "term sheet" gibi araya serpiştirilen kelimeleri çok iyi anlayarak) analiz edip abartı / rol kesme / hava atma puanı vermek.
+
+Kurallar:
+- Günlük normal sohbet (halısaha, yemek, çay, okul, hava durumu, sıradan dertleşme) KESİNLİKLE 0-5 arası puan almalı.
+- Sadece gerçek abartı, kendini dev aynasında görme, zengin/ünlü/bağlantılı rolü kesme, saçma başarı hikayeleri veya belirgin flex varsa puan yükselmelidir.
+- Hassasiyet kuralı: ${sensCfg.promptNote}
+- Kısa, esprili, tek cümlelik Türkçe bir yorum yaz.
+
+Yalnızca şu JSON şemasıyla yanıt ver:
+{"score": 0-100 arası tam sayı, "reason": "kısa esprili Türkçe sebep", "isLarp": boolean}`;
+
+        const payload = {
+          contents: [{ parts: [{ text: `Cümle: "${text}"` }] }],
+          systemInstruction: { parts: [{ text: systemPrompt }] },
+          generationConfig: {
+            responseMimeType: 'application/json',
+            responseSchema: {
+              type: 'OBJECT',
+              properties: {
+                score: { type: 'NUMBER' },
+                reason: { type: 'STRING' },
+                isLarp: { type: 'BOOLEAN' }
+              },
+              required: ['score', 'reason', 'isLarp']
+            }
+          }
+        };
+
+        const delays = [600, 1200];
+        for (let attempt = 0; attempt <= delays.length; attempt++) {
+          try {
+            const response = await fetch(endpoint, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(payload)
+            });
+
+            if (!response.ok) {
+              throw new Error(`HTTP ${response.status}`);
+            }
+
+            const data = await response.json();
+            const rawJson = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+            if (!rawJson) throw new Error('Boş yanıt');
+
+            const parsed = JSON.parse(rawJson);
+            return {
+              score: Math.max(0, Math.min(100, Math.round(Number(parsed.score) || 0))),
+              reason: String(parsed.reason || 'Analiz tamamlandı.'),
+              isLarp: Boolean(parsed.isLarp)
+            };
+          } catch (err) {
+            if (attempt < delays.length) {
+              await new Promise(res => setTimeout(res, delays[attempt]));
+            } else {
+              return localFallbackScore(text);
+            }
+          }
+        }
+      }
+
+      function localFallbackScore(text) {
+        const lower = text.toLocaleLowerCase('tr-TR');
+        const strongWords = ['şeyh', 'özel jet', 'elon', 'million', 'milyon', 'term sheet', 'valuation', 'ferrari', 'lamborghini', 'dubai', 'yat', 'holding'];
+        const midWords = ['crypto', 'grind', 'refactor', 'uyumadım', 'deal', 'networking', 'meeting'];
+
+        let score = 0;
+        strongWords.forEach(w => { if (lower.includes(w)) score += 28; });
+        midWords.forEach(w => { if (lower.includes(w)) score += 12; });
+        score = Math.min(98, score);
+
+        if (state.sensitivity === 'rahat') score = Math.round(score * 0.75);
+        if (state.sensitivity === 'acimasiz') score = Math.min(100, Math.round(score * 1.2));
+
+        return {
+          score,
+          isLarp: score >= 35,
+          reason: score >= 60
+            ? 'Ortam bayağı yüksekten uçuyor!'
+            : score >= 30
+              ? 'Hafif bir hava atma yakalandı.'
+              : 'Normal sohbet gibi duruyor.'
+        };
+      }
+
+      async function evaluateSentence(sentence) {
+        const clean = sentence.trim();
+        if (!clean || clean.length < 2 || state.isAnalyzing) return;
+
+        state.isAnalyzing = true;
+        el.liveTranscript.textContent = `"${clean}"`;
+        setStatus('Analiz ediliyor…', 'bg-amber-400 animate-pulse');
+
+        const result = await analyzeTextWithGemini(clean);
+        state.isAnalyzing = false;
+
+        if (state.isListening) {
+          setStatus('Dinleniyor…', 'bg-emerald-500 animate-pulse');
+        } else {
+          setStatus('Hazır • Dinleme Kapalı', 'bg-gray-400');
+        }
+
+        renderThermometer(result.score);
+        state.holdUntil = Date.now() + (result.score >= 40 ? 3500 : 1500);
+        el.verdictText.textContent = getVerdictForScore(result.score);
+        el.aiReasonText.textContent = result.reason;
+        el.aiReasonText.classList.remove('hidden');
+
+        if (result.score > state.peakScore) {
+          state.peakScore = result.score;
+          el.peakScoreText.textContent = `%${state.peakScore}`;
+        }
+
+        if (result.score >= SENSITIVITY_CONFIG[state.sensitivity].alarmThreshold) {
+          playAlarmSound(result.score);
+          if (navigator.vibrate) {
+            try { navigator.vibrate([120, 60, 200]); } catch (e) {}
+          }
+        }
+
+        addHistoryItem(clean, result.score, result.reason);
+      }
+
+      function addHistoryItem(quote, score, reason) {
+        if (el.emptyHistoryText) {
+          el.emptyHistoryText.classList.add('hidden');
+        }
+
+        const time = new Date().toLocaleTimeString('tr-TR', {
+          hour: '2-digit',
+          minute: '2-digit',
+          second: '2-digit'
+        });
+
+        state.history.unshift({ quote, score, reason, time });
+        if (state.history.length > 15) state.history.pop();
+
+        const badgeColor =
+          score >= 70 ? 'bg-red-600 text-white' :
+          score >= 35 ? 'bg-orange-500 text-white' :
+          'bg-emerald-500 text-white';
+
+        const card = document.createElement('div');
+        card.className = 'p-2.5 rounded-xl border border-gray-200 dark:border-zinc-800 bg-white/60 dark:bg-zinc-900/60 flex flex-col gap-1';
+        card.innerHTML = `
+          <div class="flex items-center justify-between gap-2">
+            <span class="px-2 py-0.5 rounded-full text-[10px] font-black ${badgeColor}">%${score}</span>
+            <span class="text-[10px] muted-text font-semibold">${escapeHtml(time)}</span>
+          </div>
+          <p class="text-xs font-bold leading-snug">"${escapeHtml(quote)}"</p>
+          <p class="text-[11px] muted-text leading-snug">${escapeHtml(reason)}</p>
+        `;
+
+        el.historyList.prepend(card);
+        while (el.historyList.children.length > 16) {
+          el.historyList.lastElementChild.remove();
+        }
+      }
+
+      /* ============================================================
+         Mikrofon Dinleme Başlat / Durdur (Sağlamlaştırılmış)
+      ============================================================ */
+      async function startListening() {
+        // 1) Kullanıcıya anında görsel geri bildirim ver
+        state.isListening = true;
+        updateListenButtonUI(true);
+        setStatus('Dinleniyor…', 'bg-emerald-500 animate-pulse');
+        ensureAudioContext();
+
+        const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+
+        // 2) Tarayıcı konuşma tanıma desteği kontrolü
+        if (!SpeechRecognition) {
+          state.isListening = false;
+          updateListenButtonUI(false);
+          setStatus('Desteklenmiyor', 'bg-red-500');
+          showMessage('Tarayıcın canlı ses tanımayı desteklemiyor. Chrome veya Safari kullanabilir ya da aşağıdaki test butonlarıyla hemen deneyebilirsin.', true);
+          return;
+        }
+
+        // 3) Mikrofon iznini açıkça iste
+        if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+          try {
+            state.micStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+            startMicVisualizer(state.micStream);
+          } catch (err) {
+            state.isListening = false;
+            updateListenButtonUI(false);
+            setStatus('Mikrofon Engellendi', 'bg-red-500');
+            showMessage('Mikrofon izni alınamadı. Tarayıcı adres çubuğundan mikrofona izin verip tekrar dene (Canvas önizlemesinde engel varsa dosyayı indirip açabilirsin).', true);
+            return;
+          }
+        }
+
+        // 4) Konuşma tanımayı başlat
+        try {
+          const recognition = new SpeechRecognition();
+          recognition.lang = 'tr-TR';
+          recognition.continuous = true;
+          recognition.interimResults = true;
+          state.recognition = recognition;
+
+          recognition.onstart = () => {
+            if (state.isListening) {
+              setStatus('Dinleniyor…', 'bg-emerald-500 animate-pulse');
+            }
+          };
+
+          recognition.onresult = (event) => {
+            let interim = '';
+            let finalChunk = '';
+
+            for (let i = event.resultIndex; i < event.results.length; i++) {
+              const res = event.results[i];
+              const transcript = res[0]?.transcript || '';
+              if (res.isFinal) {
+                finalChunk += transcript + ' ';
+              } else {
+                interim += transcript;
+              }
+            }
+
+            const preview = (state.transcriptBuffer + ' ' + interim).trim();
+            if (preview) {
+              el.liveTranscript.textContent = preview;
+            }
+
+            if (finalChunk.trim()) {
+              state.transcriptBuffer = (state.transcriptBuffer + ' ' + finalChunk).trim();
+              clearTimeout(state.silenceTimer);
+              state.silenceTimer = setTimeout(() => {
+                const toAnalyze = state.transcriptBuffer.trim();
+                state.transcriptBuffer = '';
+                if (toAnalyze) {
+                  evaluateSentence(toAnalyze);
+                }
+              }, 900);
+            }
+          };
+
+          recognition.onerror = (event) => {
+            if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
+              stopListening();
+              setStatus('Mikrofon Engellendi', 'bg-red-500');
+              showMessage('Mikrofon erişimi tarayıcı veya çerçeve tarafından engellendi. İzin verip tekrar dene.', true);
+            } else if (event.error !== 'no-speech' && event.error !== 'aborted') {
+              showMessage(`Ses tanıma uyarısı: ${event.error}`, true);
+            }
+          };
+
+          recognition.onend = () => {
+            if (state.isListening) {
+              try {
+                recognition.start();
+              } catch (e) {
+                // Yeniden başlatma yarışını güvenle yoksay
+              }
+            }
+          };
+
+          recognition.start();
+        } catch (err) {
+          stopListening();
+          showMessage('Dinleme başlatılırken bir sorun oluştu. Sayfayı yenileyip tekrar dene.', true);
+        }
+      }
+
+      function stopListening() {
+        state.isListening = false;
+        clearTimeout(state.silenceTimer);
+        stopMicVisualizer();
+
+        if (state.recognition) {
+          try {
+            state.recognition.onend = null;
+            state.recognition.stop();
+          } catch (e) {}
+          state.recognition = null;
+        }
+
+        if (state.micStream) {
+          try {
+            state.micStream.getTracks().forEach(track => track.stop());
+          } catch (e) {}
+          state.micStream = null;
+        }
+
+        updateListenButtonUI(false);
+        setStatus('Hazır • Dinleme Kapalı', 'bg-gray-400');
+      }
+
+      /* ============================================================
+         Kamera & Fotoğraf (Termometre Haznesi)
+      ============================================================ */
+      async function toggleCamera() {
+        if (state.cameraStream) {
+          try {
+            state.cameraStream.getTracks().forEach(t => t.stop());
+          } catch (e) {}
+          state.cameraStream = null;
+          el.cameraVideo.srcObject = null;
+          el.cameraVideo.classList.add('hidden');
+          el.cameraBtnLabel.textContent = 'Kamera';
+          if (el.uploadedPhoto.classList.contains('hidden')) {
+            el.bulbDefaultContent.classList.remove('hidden');
+          }
+          return;
+        }
+
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+          showMessage('Bu tarayıcıda canlı kamera erişimi desteklenmiyor.', true);
+          return;
+        }
+
+        try {
+          const stream = await navigator.mediaDevices.getUserMedia({
+            video: { facingMode: 'user' },
+            audio: false
+          });
+          state.cameraStream = stream;
+          el.cameraVideo.srcObject = stream;
+          el.cameraVideo.classList.remove('hidden');
+          el.uploadedPhoto.classList.add('hidden');
+          el.bulbDefaultContent.classList.add('hidden');
+          el.cameraBtnLabel.textContent = 'Kapat';
+        } catch (err) {
+          showMessage('Kamera izni alınamadı. Tarayıcı ayarlarından kameraya izin verip tekrar dene.', true);
+        }
+      }
+
+      /* ============================================================
+         Olay Dinleyicileri (Event Listeners)
+      ============================================================ */
+      el.toggleListenBtn.addEventListener('click', () => {
+        if (state.isListening) {
+          stopListening();
+        } else {
+          startListening();
+        }
+      });
+
+      el.cameraToggleBtn.addEventListener('click', () => {
+        toggleCamera();
+      });
+
+      el.photoBtn.addEventListener('click', () => {
+        el.photoUploadInput.click();
+      });
+
+      el.photoUploadInput.addEventListener('change', (e) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = (ev) => {
+          if (state.cameraStream) {
+            toggleCamera();
+          }
+          el.uploadedPhoto.src = ev.target.result;
+          el.uploadedPhoto.classList.remove('hidden');
+          el.cameraVideo.classList.add('hidden');
+          el.bulbDefaultContent.classList.add('hidden');
+        };
+        reader.readAsDataURL(file);
+      });
+
+      el.themeToggleBtn.addEventListener('click', () => {
+        state.darkMode = !state.darkMode;
+        document.body.classList.toggle('dark-mode', state.darkMode);
+        el.themeIcon.textContent = state.darkMode ? '☀️' : '🌙';
+        el.themeLabel.textContent = state.darkMode ? 'Açık Mod' : 'Koyu Mod';
+      });
+
+      el.soundToggleBtn.addEventListener('click', () => {
+        state.soundEnabled = !state.soundEnabled;
+        el.soundIcon.textContent = state.soundEnabled ? '🔊' : '🔇';
+        if (state.soundEnabled) ensureAudioContext();
+      });
+
+      el.drawerToggleBtn.addEventListener('click', () => {
+        const isOpen = el.controlDrawer.classList.contains('drawer-open');
+        el.controlDrawer.classList.toggle('drawer-open', !isOpen);
+        el.controlDrawer.classList.toggle('drawer-closed', isOpen);
+        el.drawerArrow.classList.toggle('rotate-180', !isOpen);
+      });
+
+      document.querySelectorAll('.sens-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          state.sensitivity = btn.dataset.sens;
+          updateSensitivityUI();
+        });
+      });
+
+      document.querySelectorAll('.test-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const text = btn.dataset.test;
+          if (text) evaluateSentence(text);
+        });
+      });
+
+      el.manualForm.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const val = el.manualInput.value.trim();
+        if (!val) return;
+        el.manualInput.value = '';
+        evaluateSentence(val);
+      });
+
+      el.clearHistoryBtn.addEventListener('click', () => {
+        state.history = [];
+        state.peakScore = 0;
+        el.peakScoreText.textContent = '%0';
+        el.historyList.innerHTML = '';
+        el.historyList.appendChild(el.emptyHistoryText);
+        el.emptyHistoryText.classList.remove('hidden');
+        renderThermometer(0);
+        el.aiReasonText.classList.add('hidden');
+        el.liveTranscript.textContent = 'Konuşulanlar burada anlık görünecek…';
+        el.verdictText.textContent = 'Ortama bakılıyor… normal muhabbette düşük kalır.';
+      });
+
+      el.saveApiKeyBtn.addEventListener('click', () => {
+        const val = el.apiKeyInput.value.trim();
+        state.apiKey = val;
+        try {
+          if (val) {
+            localStorage.setItem('larp_metre_api_key', val);
+          } else {
+            localStorage.removeItem('larp_metre_api_key');
+          }
+        } catch (e) {}
+        showMessage(val ? 'API anahtarı tarayıcıya kaydedildi.' : 'API anahtarı temizlendi.', false);
+      });
+
+      // Başlangıç kurulumu
+      updateSensitivityUI();
+      renderThermometer(0);
+      startDecayLoop();
+    });
+  </script>
+</body>
+</html>
