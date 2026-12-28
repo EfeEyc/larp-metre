@@ -1162,11 +1162,10 @@ Yalnızca şu JSON şemasıyla yanıt ver:
         state.whisperBusy = true;
         try {
           const out = await state.whisperPipeline(pcm, {
-            language: 'turkish',
             task: 'transcribe'
           });
           const text = (out?.text || '').trim();
-          const isArtifact = !text || /^(\[.*\]|\(.*\)|\.+|teşekkürler\.?|altyazı.*|müzik\.?)$/i.test(text);
+          const isArtifact = !text || /^(\[.*\]|\(.*\)|\.+|teşekkürler\.?|thank you\.?|thanks for watching\.?|altyazı.*|müzik\.?)$/i.test(text);
           if (!isArtifact && state.isListening) {
             el.liveTranscript.textContent = text;
             evaluateSentence(text);
@@ -1192,14 +1191,14 @@ Yalnızca şu JSON şemasıyla yanıt ver:
 
             state.whisperPipeline = await pipeline(
               'automatic-speech-recognition',
-              'onnx-community/whisper-tiny',
+              'onnx-community/whisper-base',
               {
                 dtype: 'q8',
                 device: 'wasm',
                 progress_callback: (p) => {
                   if (!state.isListening) return;
                   if (p?.status === 'progress' && typeof p.progress === 'number') {
-                    el.liveTranscript.textContent = `Yerel ses modeli indiriliyor (%${Math.round(p.progress)})… (Tek seferlik)`;
+                    el.liveTranscript.textContent = `Çift dilli (TR/EN) ses modeli indiriliyor (%${Math.round(p.progress)})… (Tek seferlik)`;
                   }
                 }
               }
@@ -1292,8 +1291,8 @@ Yalnızca şu JSON şemasıyla yanıt ver:
           processor.connect(silentGain);
           silentGain.connect(ctx.destination);
 
-          setStatus('Dinleniyor (Yerel Whisper)…', 'bg-emerald-500 animate-pulse');
-          el.liveTranscript.textContent = 'Yerel Whisper aktif — konuşabilirsin…';
+          setStatus('Dinleniyor (Whisper TR/EN)…', 'bg-emerald-500 animate-pulse');
+          el.liveTranscript.textContent = 'Yerel Whisper (TR + EN) aktif — konuşabilirsin…';
         } catch (err) {
           state.whisperLoading = false;
           stopListening();
