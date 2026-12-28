@@ -258,6 +258,13 @@
     </div>
 
     <div class="flex items-center gap-2">
+      <button id="langToggleBtn" type="button"
+        class="px-3 py-2 rounded-xl text-xs font-bold card-surface hover:opacity-80 active:scale-95 transition flex items-center gap-1"
+        aria-label="Ses tanıma dilini değiştir" title="Ses tanıma dili (TR / EN / Oto)">
+        <span>🌐</span>
+        <span id="langLabel">TR</span>
+      </button>
+
       <button id="themeToggleBtn" type="button"
         class="px-3 py-2 rounded-xl text-xs font-bold card-surface hover:opacity-80 active:scale-95 transition flex items-center gap-1.5"
         aria-label="Temayı değiştir">
@@ -517,7 +524,8 @@
         whisperSamples: [],
         whisperLastSpeechAt: 0,
         whisperHasSpeech: false,
-        whisperBusy: false
+        whisperBusy: false,
+        speechLangMode: 'tr'
       };
 
       try {
@@ -549,6 +557,8 @@
         themeToggleBtn: document.getElementById('themeToggleBtn'),
         themeIcon: document.getElementById('themeIcon'),
         themeLabel: document.getElementById('themeLabel'),
+        langToggleBtn: document.getElementById('langToggleBtn'),
+        langLabel: document.getElementById('langLabel'),
         soundToggleBtn: document.getElementById('soundToggleBtn'),
         soundIcon: document.getElementById('soundIcon'),
         statusDot: document.getElementById('statusDot'),
@@ -1161,9 +1171,11 @@ Yalnızca şu JSON şemasıyla yanıt ver:
         if (!state.whisperPipeline || !state.isListening || state.whisperBusy) return;
         state.whisperBusy = true;
         try {
-          const out = await state.whisperPipeline(pcm, {
-            task: 'transcribe'
-          });
+          const opts = { task: 'transcribe' };
+          if (state.speechLangMode === 'tr') opts.language = 'turkish';
+          else if (state.speechLangMode === 'en') opts.language = 'english';
+
+          const out = await state.whisperPipeline(pcm, opts);
           const text = (out?.text || '').trim();
           const isArtifact = !text || /^(\[.*\]|\(.*\)|\.+|teşekkürler\.?|thank you\.?|thanks for watching\.?|altyazı.*|müzik\.?)$/i.test(text);
           if (!isArtifact && state.isListening) {
@@ -1333,7 +1345,7 @@ Yalnızca şu JSON şemasıyla yanıt ver:
         // 4) Yerleşik konuşma tanımayı başlat
         try {
           const recognition = new SpeechRecognition();
-          recognition.lang = 'tr-TR';
+          recognition.lang = state.speechLangMode === 'en' ? 'en-US' : 'tr-TR';
           recognition.continuous = true;
           recognition.interimResults = true;
           state.recognition = recognition;
@@ -1502,6 +1514,21 @@ Yalnızca şu JSON şemasıyla yanıt ver:
           updateBulbVisual(state.currentScore);
         };
         reader.readAsDataURL(file);
+      });
+
+      el.langToggleBtn.addEventListener('click', () => {
+        const order = ['tr', 'en', 'auto'];
+        const labels = { tr: 'TR', en: 'EN', auto: 'OTO' };
+        const next = order[(order.indexOf(state.speechLangMode) + 1) % order.length];
+        state.speechLangMode = next;
+        el.langLabel.textContent = labels[next];
+
+        if (state.recognition) {
+          try {
+            state.recognition.lang = next === 'en' ? 'en-US' : 'tr-TR';
+            state.recognition.stop();
+          } catch (e) {}
+        }
       });
 
       el.themeToggleBtn.addEventListener('click', () => {
